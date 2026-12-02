@@ -78,8 +78,7 @@ function ScenarioView({ now, before, fix, runs, tabs, list }: { now: Seen; befor
   const shown = before && mode === "before" ? before : now;
   const playsBroken = shown === broken && mode !== "compare";
   const current = playsBroken && time !== undefined ? steps.findLastIndex((s) => s.at !== undefined && s.at <= time + 0.05) : -1;
-  const clip = shown.scenario.clip;
-  const media = !!(clip || before);
+  const media = !!(now.scenario.clip || before);
   const crashed = now.scenario.outcome !== "passed" && steps.length === 0;
   const why = now.scenario.outcome !== "passed" && now.scenario.diagnosis !== now.scenario.reason ? now.scenario.diagnosis : undefined;
 
@@ -88,6 +87,48 @@ function ScenarioView({ now, before, fix, runs, tabs, list }: { now: Seen; befor
     setSeek(undefined);
     setTime(undefined);
   };
+  // The broken run's clip carries the steps: its track marks them and it opens on the failed one.
+  const recording = (seen: Seen, view: Mode) => {
+    const clip = seen.scenario.clip;
+    if (!clip) return [];
+    const plays = playsBroken && seen === broken;
+    return [
+      {
+        view,
+        key: seen.run.key,
+        node: (
+          <Recording
+            clip={clip}
+            steps={seen === broken ? steps : undefined}
+            seek={plays ? seek : undefined}
+            onTime={plays ? setTime : undefined}
+            lit={plays ? lit : undefined}
+            onLit={setLit}
+            shown={view === mode}
+          />
+        ),
+      },
+    ];
+  };
+  // The compare has no controls under it: it sits in the middle of the clip's height, so the frame keeps its size.
+  const views: { view: Mode; key: string; node: ReactNode }[] = [
+    ...(before ? recording(before, "before") : []),
+    ...(comparable && before
+      ? [
+          {
+            view: "compare" as const,
+            key: "compare",
+            node: (
+              <div className="flex h-full flex-col justify-center bg-black">
+                <Compare before={before.scenario.clip!.jpg!} after={now.scenario.clip!.jpg!} />
+              </div>
+            ),
+          },
+        ]
+      : []),
+    ...recording(now, "after"),
+  ];
+
   // On a phone the clip is above the steps: bring it into view as it starts playing.
   const playStep = (at: number) => {
     if (before) setMode("before");
@@ -146,21 +187,15 @@ function ScenarioView({ now, before, fix, runs, tabs, list }: { now: Seen; befor
                 />
               </div>
             )}
-            {mode === "compare" && before ? (
-              <Compare before={before.scenario.clip!.jpg!} after={now.scenario.clip!.jpg!} />
-            ) : (
-              clip && (
-                <Recording
-                  key={shown.run.key}
-                  clip={clip}
-                  steps={playsBroken ? steps : undefined}
-                  seek={playsBroken ? seek : undefined}
-                  onTime={playsBroken ? setTime : undefined}
-                  lit={playsBroken ? lit : undefined}
-                  onLit={setLit}
-                />
-              )
-            )}
+            {/* Every view stays mounted, one over another, and a pick only shows another one: drawn
+                anew on each pick, a clip's box was black until its picture had loaded again. */}
+            <div className="grid">
+              {views.map(({ view, key, node }) => (
+                <div key={key} inert={view !== mode} className={`col-start-1 row-start-1 ${view === mode ? "" : "invisible"}`}>
+                  {node}
+                </div>
+              ))}
+            </div>
           </figure>
         )}
 
