@@ -22,9 +22,11 @@ type RecordingProps = {
   // The step pointed at, here on the track or in the list of steps beside the clip.
   lit?: number;
   onLit?: (i: number | undefined) => void;
+  // False while another view is shown over this one: the clip stops.
+  shown?: boolean;
 };
 
-export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit }: RecordingProps) {
+export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit, shown = true }: RecordingProps) {
   const video = useRef<HTMLVideoElement>(null);
   const fill = useRef<HTMLSpanElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -35,6 +37,9 @@ export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit }: Reco
   const still = clip.jpg ?? clip.gif;
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  // The still stays over the picture until the clip has a frame of its own. The <video>'s own poster
+  // is gone the moment it seeks, before the frame there has loaded, and the box flashed black.
+  const [framed, setFramed] = useState(false);
 
   const covered = useRef(0);
   const playFrom = (at?: number) => {
@@ -70,6 +75,10 @@ export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit }: Reco
     covered.current = window.setTimeout(() => video.current?.pause(), 400);
     return () => clearTimeout(covered.current);
   }, [seek]);
+
+  useEffect(() => {
+    if (!shown) video.current?.pause();
+  }, [shown]);
 
   // The track follows every frame while playing; timeupdate alone moves it in visible jumps.
   const paint = () => {
@@ -112,7 +121,6 @@ export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit }: Reco
         <video
           ref={video}
           src={clip.mp4}
-          poster={still}
           preload="metadata"
           muted
           playsInline
@@ -128,7 +136,8 @@ export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit }: Reco
             }
           }}
           onPlay={() => setPlaying(true)}
-          onPlaying={() => setStarting(false)}
+          onPlaying={() => (setStarting(false), setFramed(true))}
+          onSeeked={() => setFramed(true)}
           onPause={() => (setPlaying(false), setStarting(false))}
           onEnded={onEnd}
           onTimeUpdate={(e) => {
@@ -140,6 +149,7 @@ export function Recording({ clip, steps, seek, onTime, onEnd, lit, onLit }: Reco
           onClick={toggle}
           className={`block w-full cursor-pointer ${full ? "h-full object-contain" : "aspect-video"}`}
         />
+        {still && !framed && <img src={still} alt="" className="pointer-events-none absolute inset-0 size-full object-contain" />}
         {!playing && !starting && (
           <span className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="grid size-14 place-items-center rounded-full bg-black/60 text-white backdrop-blur-sm">
